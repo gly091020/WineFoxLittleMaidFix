@@ -4,18 +4,24 @@ import com.github.tartaricacid.touhoulittlemaid.client.animation.CustomJsAnimati
 import com.github.tartaricacid.touhoulittlemaid.client.resource.CustomPackLoader;
 import com.github.tartaricacid.touhoulittlemaid.client.resource.GeckoModelLoader;
 import com.github.tartaricacid.touhoulittlemaid.client.resource.pojo.MaidModelInfo;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.file.AnimationFile;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.resource.GeckoLibCache;
 import com.gly091020.winefoxlittlemaidfix.WineFoxLittleMaidFix;
 import com.gly091020.winefoxlittlemaidfix.client.OldMaidAnimationBridge;
+import com.gly091020.winefoxlittlemaidfix.compat.CompatMods;
 import com.gly091020.winefoxlittlemaidfix.util.ConvertedMaidModels;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipFile;
 
 /**
@@ -49,6 +55,7 @@ public class CustomPackLoaderMixin {
             prepare(modelId, maidModelItem, CustomJsAnimationManger.getCustomAnimation(rootPath, maidModelItem));
             loadGeckoMaidModelElement(rootPath, maidModelItem);
             ((MaidModelInfoAccessor) maidModelItem).setIsGeckoModel(true);
+            mergeConvertedActions(maidModelItem.getModelId());
         } catch (Exception e) {
             ConvertedMaidModels.unregister(modelId);
             WineFoxLittleMaidFix.LOGGER.error("出现错误：", e);
@@ -65,11 +72,51 @@ public class CustomPackLoaderMixin {
             prepare(modelId, maidModelItem, CustomJsAnimationManger.getCustomAnimation(zipFile, maidModelItem));
             loadGeckoMaidModelElement(zipFile, maidModelItem);
             ((MaidModelInfoAccessor) maidModelItem).setIsGeckoModel(true);
+            mergeConvertedActions(maidModelItem.getModelId());
         } catch (Exception e) {
             ConvertedMaidModels.unregister(modelId);
             WineFoxLittleMaidFix.LOGGER.error("出现错误：", e);
             original.call(zipFile, maidModelItem);
         }
+    }
+
+    private static final ResourceLocation CONVERTED_ACTIONS =
+            ResourceLocation.fromNamespaceAndPath(WineFoxLittleMaidFix.MODID, "animation/converted_actions.animation.json");
+
+    private static AnimationFile convertedActions;
+
+    /**
+     * more_animation 存在时，把为转换模型写的动作动画并进模型动画表（同名覆盖 more_animation 的 YSM 版本）
+     */
+    private static void mergeConvertedActions(ResourceLocation modelId) {
+        if (!CompatMods.MORE_ANIMATION.isLoaded()) {
+            return;
+        }
+        AnimationFile animationFile = GeckoLibCache.getInstance().getAnimations().get(modelId);
+        if (animationFile == null) {
+            return;
+        }
+        AnimationFile actions = convertedActions();
+        if (actions == null) {
+            return;
+        }
+        for (var entry : actions.animations().entrySet()) {
+            animationFile.putAnimation(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private static AnimationFile convertedActions() {
+        if (convertedActions == null) {
+            AnimationFile file = new AnimationFile();
+            try (InputStream stream = Minecraft.getInstance().getResourceManager().open(CONVERTED_ACTIONS)) {
+                GeckoModelLoader.mergeAnimationFile(stream, file);
+            } catch (Exception e) {
+                WineFoxLittleMaidFix.LOGGER.error("加载转换模型动作动画失败：{}", CONVERTED_ACTIONS, e);
+                return null;
+            }
+            convertedActions = file;
+        }
+        return convertedActions;
     }
 
     /**

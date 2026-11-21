@@ -2,8 +2,12 @@ package com.gly091020.winefoxlittlemaidfix.mixin;
 
 import com.github.tartaricacid.touhoulittlemaid.client.animation.script.GlWrapper;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.GeckoEntityMaidRenderer;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.GeoReplacedEntityRenderer;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.IGeoEntityRenderer;
+import com.gly091020.winefoxlittlemaidfix.client.ConvertedTearLayer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.world.entity.Mob;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,6 +26,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(GeckoEntityMaidRenderer.class)
 public class GeckoEntityMaidRendererMixin {
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void winefox$addTearLayer(EntityRendererProvider.Context context, CallbackInfo ci) {
+        ((GeoReplacedEntityRenderer) (Object) this).addLayer(
+                new ConvertedTearLayer((IGeoEntityRenderer<Mob>) (Object) this));
+    }
+
     @Inject(method = "render(Lnet/minecraft/world/entity/Mob;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
             at = @At("HEAD"))
     private void winefox$setGlWrapperStack(Mob entity, float entityYaw, float partialTick, PoseStack poseStack,

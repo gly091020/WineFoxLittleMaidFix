@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.gly091020.winefoxlittlemaidfix.mixin",
+  "plugin": "com.gly091020.winefoxlittlemaidfix.WineFoxLittleMaidFixMixinConfigPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "ConverterMixin",
@@ -11,7 +12,10 @@
     "CustomPackLoaderMixin",
     "GeckoEntityMaidRendererMixin",
     "GeckoMaidEntityMixin",
-    "GlWrapperMixin"
+    "GlWrapperMixin",
+    "more_animation.MoreAnimationGroomingGeometryMixin",
+    "more_animation.MoreAnimationTailGroupsMixin",
+    "more_animation.MoreAnimationTearProfileMixin"
   ],
   "injectors": {
     "defaultRequire": 1

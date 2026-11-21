@@ -7,10 +7,15 @@ import com.github.tartaricacid.touhoulittlemaid.client.animation.CustomJsAnimati
 import com.github.tartaricacid.touhoulittlemaid.client.animation.inner.IAnimation;
 import com.github.tartaricacid.touhoulittlemaid.client.animation.script.EntityMaidWrapper;
 import com.github.tartaricacid.touhoulittlemaid.client.animation.script.ModelRendererWrapper;
+import com.github.tartaricacid.touhoulittlemaid.client.entity.GeckoMaidEntity;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.builder.Animation;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.controller.AnimationController;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.snapshot.BoneSnapshot;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoModel;
 import com.gly091020.winefoxlittlemaidfix.WineFoxLittleMaidFix;
+import com.gly091020.winefoxlittlemaidfix.compat.CompatMods;
+import com.gly091020.winefoxlittlemaidfix.compat.MoreAnimationCompat;
 import com.gly091020.winefoxlittlemaidfix.util.ConvertedMaidModels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Mob;
@@ -19,6 +24,7 @@ import javax.script.Invocable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +66,36 @@ public final class OldMaidAnimationBridge implements ICustomAnimation<Mob> {
      * 脚本动画的 maid 包装器，渲染线程内复用，和旧 BedrockModel 的做法一致
      */
     private static final EntityMaidWrapper MAID_WRAPPER = new EntityMaidWrapper();
+    /**
+     * 为转换模型写的 Geo 动作动画（converted_actions.animation.json），播放时旧 JS 动画要让位
+     */
+    private static final Set<String> ACTION_ANIMATIONS = Set.of(
+            "!??!", "achievement_clap", "bow", "cheer", "chijing", "circledance", "cold_hug_shiver", "come",
+            "cry", "dance", "dizziness", "ear_pull_left", "ear_pull_right", "ha", "headpat", "hug", "huoda",
+            "jump2", "kick_butt", "laugh", "miyan", "nanshou", "nod", "pet_other_head", "pet_reaction", "poke",
+            "pray", "provoke", "refuse", "shake", "shy", "slapleft", "slapright", "sleepy", "sosad", "stretch",
+            "tailpull", "terrified", "uhoh", "veryangry", "wave", "wuyu");
+
+    private static Set<String> actionBones(Mob entity, String action) {
+        GeckoMaidEntity<?> gecko = entity.getData(GeckoMaidEntity.TYPE);
+        if (gecko == null) {
+            return Set.of();
+        }
+        Set<String> bones = null;
+        for (var controller : gecko.getAnimationData().getAnimationControllers()) {
+            Animation current = controller.getCurrentAnimation();
+            if (current == null || !action.equals(current.animationName)) {
+                continue;
+            }
+            if (bones == null) {
+                bones = new HashSet<>();
+            }
+            for (var boneAnimation : current.boneAnimations) {
+                bones.add(boneAnimation.boneName);
+            }
+        }
+        return bones == null ? Set.of() : bones;
+    }
 
     @Override
     public void setGeckoRotationAngles(Mob entity, AnimatedGeoModel model, float limbSwing, float limbSwingAmount,
@@ -76,6 +112,9 @@ public final class OldMaidAnimationBridge implements ICustomAnimation<Mob> {
         if (animations.isEmpty()) {
             return;
         }
+        // 以 more_animation 的动作状态为准：动作结束后立刻恢复 JS，而不是等控制器把动画清掉
+        String action = CompatMods.MORE_ANIMATION.isLoaded() ? MoreAnimationCompat.activeAction(entity) : "";
+        Set<String> geoBones = ACTION_ANIMATIONS.contains(action) ? actionBones(entity, action) : Set.of();
 
         BoneSet bones = BONE_SETS.computeIfAbsent(model, BoneSet::new);
         // GeckoMaidEntity 传进来的 headPitch/netHeadYaw 是 Gecko 约定（已经取过负），
@@ -103,7 +142,7 @@ public final class OldMaidAnimationBridge implements ICustomAnimation<Mob> {
                     WineFoxLittleMaidFix.LOGGER.error("旧版动画 {} 的 {} 应用失败，已跳过", modelId, animation, e);
                 }
             }
-            bones.apply();
+            bones.apply(geoBones);
         } catch (Exception e) {
             FAILED.add(modelId);
             WineFoxLittleMaidFix.LOGGER.error("旧版动画 {} 应用失败，已停用该模型的动画桥", modelId, e);
@@ -174,8 +213,13 @@ public final class OldMaidAnimationBridge implements ICustomAnimation<Mob> {
             }
         }
 
-        private void apply() {
+        private void apply(Set<String> geoBones) {
+            boolean actionPlaying = !geoBones.isEmpty();
             for (BoneRef ref : bones) {
+                String name = ref.bone.getName();
+                if (actionPlaying && geoBones.contains(name)) {
+                    continue;
+                }
                 BedrockPart part = ref.part;
                 // 旧渲染器是 Java 约定，Gecko 骨骼是 Bedrock 约定：X/Y 取反
                 ref.bone.setRotation(-part.xRot, -part.yRot, part.zRot);
